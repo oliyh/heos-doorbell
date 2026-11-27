@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doorbell</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1f2328; --mute:#6b7280; --line:#e3e1db; --acc:#2f6f4f; --bad:#b42318; --warn:#b54708; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181a; --card:#1f2225; --ink:#e8e8e6; --mute:#9aa0a6; --line:#33373b; --acc:#58b583; --bad:#f97066; --warn:#fdb022; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin:0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing:.06em; color:var(--mute); margin: 26px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:8px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; padding:9px 18px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .mute { color:var(--mute); font-size:13px; }
+  .ok { color:var(--acc); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--mute); margin-right:6px; }
+  .dot.ok { background:var(--acc); } .dot.bad { background:var(--bad); }
+  input[type=range] { width:160px; }
+  input[type=text] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  .log { font:12px/1.5 ui-monospace, monospace; max-height:220px; overflow:auto; }
+  .log .error { color:var(--bad); } .log .warn { color:var(--warn); }
+  label.sw { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; display:none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🔔 Doorbell</h1>
+    <button class="primary" id="ring">Ring now</button>
+  </header>
+
+  <h2>Speakers</h2>
+  <div id="speakers"></div>
+
+  <h2>Chime sounds</h2>
+  <div class="mute" style="margin-bottom:6px">Tick one or more. With several ticked, one is picked at random each time.</div>
+  <div id="sounds"></div>
+  <div class="card row">
+    <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.flac" multiple>
+    <button id="upload">Upload</button>
+    <span class="mute">mp3, wav, m4a, aac or flac · max 10 MB / 30 s</span>
+  </div>
+
+  <h2>Status</h2>
+  <div id="status"></div>
+
+  <h2>Spotify accounts</h2>
+  <div id="spotify"></div>
+  <div class="card" id="addspot" style="display:none"><div class="row"><input type="text" id="slabel" placeholder="Name, e.g. Alex" size="12"><button id="sstart">Connect account</button></div>
+    <div id="sstep2" style="display:none;margin-top:10px"><div class="mute">Approve in the tab that opened. Spotify will then send you to a page that fails to load (<span id="redir"></span>). Copy that page's full address and paste it here:</div>
+    <div class="row" style="margin-top:6px"><input type="text" id="surl" class="grow" placeholder="http://127.0.0.1:…/callback?code=…"><button id="sdone">Finish</button></div></div></div>
+
+  <h2>Activity</h2>
+  <div class="card log" id="log"></div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let dragging = false, last = null;
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500); }
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: body && !(body instanceof FormData) ? {'Content-Type':'application/json'} : {}, body: body instanceof FormData ? body : body && JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { toast(j.error || r.statusText); throw new Error(j.error); }
+  return j;
+}
+
+function render(s) {
+  last = s;
+  $('ring').disabled = s.busy; $('ring').textContent = s.busy ? 'Ringing…' : 'Ring now';
+
+  // speakers
+  const h = s.heos;
+  let html = '';
+  if (!h.connected) html += `<div class="card bad">Can't reach HEOS at ${esc(h.host) || '(HEOS_HOST not set)'}: ${esc(h.error)}</div>`;
+  for (const p of h.players) {
+    const np = p.now_playing || {};
+    const what = np.song ? `${esc(np.song)}${np.artist ? ' · ' + esc(np.artist) : ''}` : np.station ? esc(np.station) : (np.mid ? esc(np.mid) : '');
+    html += `<div class="card"><div class="row">
+      <label class="sw"><input type="checkbox" data-pid="${p.pid}" class="en" ${p.enabled ? 'checked' : ''}> <b>${esc(p.name)}</b></label>
+      <span class="mute grow">${esc(p.model)} · ${esc(p.state || '?')}${what ? ' · ' + what : ''}${p.group ? ' · group: ' + esc(p.group) : ''}${p.error ? ' · <span class="bad">' + esc(p.error) + '</span>' : ''}</span>
+      <span class="mute">now ${p.volume ?? '?'}</span>
+      <span class="mute">chime</span>
+      <input type="range" min="0" max="100" value="${p.chime_volume}" data-pid="${p.pid}" class="vol">
+      <b class="volv" style="width:2.2em;text-align:right">${p.chime_volume}</b>
+    </div></div>`;
+  }
+  $('speakers').innerHTML = html;
+
+  // sounds
+  $('sounds').innerHTML = s.sounds.length ? s.sounds.map(x => `<div class="card row">
+      <label class="sw grow"><input type="checkbox" class="sel" data-name="${esc(x.name)}" ${x.selected ? 'checked' : ''}> ${esc(x.name)}
+      <span class="mute">${x.duration ? x.duration.toFixed(1) + 's' : ''}</span></label>
+      <audio controls preload="none" src="/sounds/${encodeURIComponent(x.name)}" style="height:30px"></audio>
+      <button class="del" data-name="${esc(x.name)}">Delete</button></div>`).join('')
+    : '<div class="card mute">No sounds yet - upload one below.</div>';
+
+  // status
+  let st = '';
+  const dot = (ok) => `<span class="dot ${ok ? 'ok' : 'bad'}"></span>`;
+  st += `<div class="card">${dot(h.connected)}HEOS ${h.connected ? 'connected via ' + esc(h.via) + ' · ' + h.players.length + ' speakers' : '<span class="bad">disconnected</span>'}</div>`;
+  st += `<div class="card">${dot(!!s.config.public_base_url)}Speakers fetch sounds from <code>${esc(s.config.public_base_url) || 'PUBLIC_BASE_URL not set!'}</code></div>`;
+  st += `<div class="card mute">Doorbell webhook: <code>POST ${location.origin}/webhook/ring${s.config.webhook_token_set ? '?token=…' : ''}</code> · ${s.config.cooldown}s cooldown</div>`;
+  $('status').innerHTML = st;
+
+  // spotify
+  const sp = s.spotify;
+  let sh = '';
+  if (!sp.configured) sh += '<div class="card warn">SPOTIFY_CLIENT_ID is not set - chimes will work but Spotify won\'t resume afterwards.</div>';
+  for (const a of sp.accounts) {
+    sh += `<div class="card row">${dot(a.connected)}<b>${esc(a.label)}</b><span class="mute">${esc(a.user)}</span>
+      <span class="grow mute">${a.error ? '<span class="bad">' + esc(a.error) + '</span>' : a.playing ? (a.playing.is_playing ? 'playing' : 'paused') + ': ' + esc(a.playing.track) + ' on ' + esc(a.playing.device) : 'nothing playing'}</span>
+      <button class="rm" data-label="${esc(a.label)}">Remove</button></div>`;
+  }
+  $('addspot').style.display = sp.configured ? 'block' : 'none'; $('redir').textContent = sp.redirect_uri;
+  $('spotify').innerHTML = sh;
+
+  $('log').innerHTML = s.log.map(l => `<div class="${l.level}">${l.ts} ${esc(l.msg)}</div>`).join('') || '<span class="mute">nothing yet</span>';
+}
+
+async function refresh(fresh) {
+  const ae = document.activeElement;
+  const busyUI = dragging || (ae && ae.tagName === 'INPUT' && ae.type === 'text') || [...document.querySelectorAll('audio')].some(a => !a.paused);
+  if (busyUI) return;
+  try { render(await api('GET', '/api/state' + (fresh ? '?fresh=1' : ''))); } catch (e) {}
+}
+
+document.addEventListener('pointerdown', e => { if (e.target.classList.contains('vol')) dragging = true; });
+document.addEventListener('pointerup', () => { setTimeout(() => dragging = false, 50); });
+document.addEventListener('input', e => {
+  if (e.target.classList.contains('vol')) e.target.parentElement.querySelector('.volv').textContent = e.target.value;
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.classList.contains('vol')) { await api('PUT', `/api/speakers/${t.dataset.pid}`, { volume: +t.value }); dragging = false; refresh(); }
+  if (t.classList.contains('en')) { await api('PUT', `/api/speakers/${t.dataset.pid}`, { enabled: t.checked }); refresh(true); }
+  if (t.classList.contains('sel')) {
+    const names = [...document.querySelectorAll('.sel:checked')].map(x => x.dataset.name);
+    await api('PUT', '/api/sounds/selected', { names }); refresh(true);
+  }
+});
+document.addEventListener('click', async e => {
+  const t = e.target;
+  if (t.id === 'ring') { try { await api('POST', '/api/ring'); toast('Chiming…'); setTimeout(() => refresh(true), 800); } catch (_) {} }
+  if (t.id === 'upload') {
+    const files = $('file').files; if (!files.length) return;
+    const fd = new FormData(); for (const f of files) fd.append('file', f);
+    try { await api('POST', '/api/sounds', fd); $('file').value = ''; toast('Uploaded'); refresh(true); } catch (_) {}
+  }
+  if (t.classList.contains('del') && confirm('Delete ' + t.dataset.name + '?')) { await api('DELETE', '/api/sounds/' + encodeURIComponent(t.dataset.name)); refresh(true); }
+  if (t.classList.contains('rm') && confirm('Remove Spotify account ' + t.dataset.label + '?')) { await api('DELETE', '/api/spotify/' + encodeURIComponent(t.dataset.label)); refresh(true); }
+  if (t.id === 'sstart') {
+    const label = $('slabel').value.trim();
+    try { const r = await api('GET', '/api/spotify/auth-url?label=' + encodeURIComponent(label)); window.open(r.url, '_blank'); $('sstep2').style.display = 'block'; } catch (_) {}
+  }
+  if (t.id === 'sdone') {
+    try { await api('POST', '/api/spotify/complete', { label: $('slabel').value.trim(), url: $('surl').value }); toast('Connected'); refresh(true); } catch (_) {}
+  }
+});
+
+refresh(true);
+setInterval(() => refresh(), 4000);
+</script>
+</body>
+</html>
