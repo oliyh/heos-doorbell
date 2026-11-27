@@ -152,6 +152,9 @@ class HeosClient:
     async def play_stream(self, pid: int, url: str) -> None:
         await self.command("browse/play_stream", pid=pid, url=url)
 
+    async def clear_queue(self, pid: int) -> None:
+        await self.command("browse/clear_queue", pid=pid)
+
     async def play_input(self, pid: int, inp: str) -> None:
         await self.command("browse/play_input", pid=pid, input=inp)
 

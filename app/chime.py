@@ -175,6 +175,12 @@ class Chimer:
             else:
                 self.log("debug", f"{s.player.name}: stop not confirmed, proceeding anyway (+{since()}ms)")
             try:
+                # clear the queue so repeated rings don't stack up and play back to back
+                await self.heos.clear_queue(pid)
+                self.log("debug", f"{s.player.name}: cleared queue (+{since()}ms)")
+            except HeosError as e:
+                self.log("debug", f"{s.player.name}: clear queue failed, ignoring ({e}) (+{since()}ms)")
+            try:
                 await self.heos.set_volume(pid, self.store.speaker(pid, s.player.name)["volume"])
                 self.log("debug", f"{s.player.name}: set chime volume (+{since()}ms)")
                 await self.heos.set_mute(pid, False)
