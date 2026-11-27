@@ -130,8 +130,13 @@ def test_input_and_queue_fallback_and_mute(tmp_path):
             h = r.heos_fake
             assert h.calls("browse/play_input") == ["heos://browse/play_input?pid=1&input=inputs/hdmi_arc_1"]
             assert h.calls("player/play_queue") == ["heos://player/play_queue?pid=2&qid=3"]
-            mutes = [c for c in h.commands if "set_mute" in c]
-            assert mutes == ["heos://player/set_mute?pid=1&state=off", "heos://player/set_mute?pid=1&state=on"]
+            # pid 1 started muted: muted again (no-op) for the chime, unmuted for it, then re-muted on restore
+            mutes1 = [c for c in h.commands if "set_mute?pid=1" in c]
+            assert mutes1 == ["heos://player/set_mute?pid=1&state=on", "heos://player/set_mute?pid=1&state=off",
+                              "heos://player/set_mute?pid=1&state=on"]
+            # pid 2 started unmuted: muted then unmuted around the chime, nothing to restore
+            mutes2 = [c for c in h.commands if "set_mute?pid=2" in c]
+            assert mutes2 == ["heos://player/set_mute?pid=2&state=on", "heos://player/set_mute?pid=2&state=off"]
     run(go())
 
 

@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 from pathlib import Path
 
@@ -27,6 +28,10 @@ def create_app(cfg: Config) -> web.Application:
         app["spotify"] = Spotify(app["session"], cfg.spotify_client_id, cfg.spotify_redirect_uri, cfg.data_dir,
                                  cfg.spotify_api_base, cfg.spotify_accounts_base)
         app["chimer"] = Chimer(cfg, heos, app["spotify"], store, log)
+        raw = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+        if raw and raw != cfg.public_base_url:
+            log("warn", f"PUBLIC_BASE_URL '{raw}' is missing a scheme/port - "
+                        f"using '{cfg.public_base_url}' instead. Fix it in .env to be sure.")
         log("info", "started")
 
     async def on_stop(app):
@@ -130,9 +135,12 @@ def create_app(cfg: Config) -> web.Application:
         return web.json_response({"selected": store.data["selected"]})
 
     async def serve_sound(request):
-        p = store.sound_path(request.match_info["name"])
+        name = request.match_info["name"]
+        p = store.sound_path(name)
         if not p:
+            log("warn", f"sound fetch 404: {name} from {request.remote}")
             raise web.HTTPNotFound()
+        log("info", f"serving {name} to {request.remote}")
         return web.FileResponse(p)
 
     # ---- speakers ---------------------------------------------------

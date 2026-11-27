@@ -1,6 +1,7 @@
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 
 def _f(name: str, default: float) -> float:
@@ -13,6 +14,21 @@ def _version() -> str:
         return Path("/srv/VERSION").read_text().strip()
     except OSError:
         return "dev"
+
+
+def _normalize_base_url(raw: str, port: int) -> str:
+    """Speakers need a full http(s)://host:port URL; fill in a missing scheme or
+    port (defaulting to our own) so a bare IP in PUBLIC_BASE_URL doesn't silently
+    point at the wrong place."""
+    raw = raw.strip().rstrip("/")
+    if not raw:
+        return raw
+    if "://" not in raw:
+        raw = "http://" + raw
+    parts = urlsplit(raw)
+    if parts.hostname and not parts.port:
+        parts = parts._replace(netloc=f"{parts.hostname}:{port}")
+    return urlunsplit(parts)
 
 
 @dataclass
@@ -37,11 +53,12 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         e = os.environ
+        port = int(e.get("PORT", 8099))
         c = cls(
             heos_host=e.get("HEOS_HOST", ""),
-            public_base_url=e.get("PUBLIC_BASE_URL", "").rstrip("/"),
+            public_base_url=_normalize_base_url(e.get("PUBLIC_BASE_URL", ""), port),
             data_dir=e.get("DATA_DIR", "/data"),
-            port=int(e.get("PORT", 8099)),
+            port=port,
             webhook_token=e.get("WEBHOOK_TOKEN", ""),
             cooldown=_f("COOLDOWN_SECONDS", 10),
             spotify_client_id=e.get("SPOTIFY_CLIENT_ID", ""),

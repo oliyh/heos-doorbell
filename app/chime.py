@@ -137,8 +137,14 @@ class Chimer:
             def since() -> int:
                 return int((time.monotonic() - t0) * 1000)
             try:
-                # stop whatever is playing (e.g. Spotify) before touching volume, so it
-                # doesn't briefly blast at chime volume while still playing the old source
+                # mute first: it's applied instantly, unlike "stop" which can lag behind
+                # its own acknowledgement while the old source drains - that lag is what
+                # let the old source blast briefly at chime volume
+                await self.heos.set_mute(pid, True)
+                self.log("debug", f"{s.player.name}: muted (+{since()}ms)")
+            except HeosError as e:
+                self.log("debug", f"{s.player.name}: mute failed, ignoring ({e}) (+{since()}ms)")
+            try:
                 await self.heos.set_play_state(pid, "stop")
                 self.log("debug", f"{s.player.name}: sent stop (+{since()}ms)")
             except HeosError as e:
@@ -146,9 +152,8 @@ class Chimer:
             try:
                 await self.heos.set_volume(pid, self.store.speaker(pid, s.player.name)["volume"])
                 self.log("debug", f"{s.player.name}: set chime volume (+{since()}ms)")
-                if s.muted:
-                    await self.heos.set_mute(pid, False)
-                    self.log("debug", f"{s.player.name}: unmuted (+{since()}ms)")
+                await self.heos.set_mute(pid, False)
+                self.log("debug", f"{s.player.name}: unmuted (+{since()}ms)")
                 await self.heos.play_stream(pid, url)
                 self.log("debug", f"{s.player.name}: play_stream acked for {url} (+{since()}ms)")
             except HeosError as e:
