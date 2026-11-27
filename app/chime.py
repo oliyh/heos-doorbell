@@ -151,6 +151,7 @@ class Chimer:
         # which Spotify sessions are on speakers we're about to interrupt?
         names = {_norm(s.player.name) for s in snaps} | {_norm(s.leader_name) for s in snaps if s.leader_name}
         to_resume = [x for x in spot if _norm(x.device_name) in names]
+        spotify_names = {_norm(x.device_name) for x in to_resume}
 
         async def chime(s: SpeakerSnap):
             pid = s.player.pid
@@ -174,12 +175,18 @@ class Chimer:
                 self.log("debug", f"{s.player.name}: confirmed stopped (+{since()}ms)")
             else:
                 self.log("debug", f"{s.player.name}: stop not confirmed, proceeding anyway (+{since()}ms)")
-            try:
-                # clear the queue so repeated rings don't stack up and play back to back
-                await self.heos.clear_queue(pid)
-                self.log("debug", f"{s.player.name}: cleared queue (+{since()}ms)")
-            except HeosError as e:
-                self.log("debug", f"{s.player.name}: clear queue failed, ignoring ({e}) (+{since()}ms)")
+            is_spotify = _norm(s.player.name) in spotify_names or _norm(s.leader_name) in spotify_names
+            if is_spotify:
+                # clearing the queue can knock a Spotify Connect session off the speaker
+                # entirely, so it never reappears for the Spotify API to resume onto
+                self.log("debug", f"{s.player.name}: skipping clear queue (Spotify Connect) (+{since()}ms)")
+            else:
+                try:
+                    # clear the queue so repeated rings don't stack up and play back to back
+                    await self.heos.clear_queue(pid)
+                    self.log("debug", f"{s.player.name}: cleared queue (+{since()}ms)")
+                except HeosError as e:
+                    self.log("debug", f"{s.player.name}: clear queue failed, ignoring ({e}) (+{since()}ms)")
             try:
                 await self.heos.set_volume(pid, self.store.speaker(pid, s.player.name)["volume"])
                 self.log("debug", f"{s.player.name}: set chime volume (+{since()}ms)")
