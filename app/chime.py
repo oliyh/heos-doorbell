@@ -134,6 +134,12 @@ class Chimer:
         async def chime(s: SpeakerSnap):
             pid = s.player.pid
             try:
+                # stop whatever is playing (e.g. Spotify) before touching volume, so it
+                # doesn't briefly blast at chime volume while still playing the old source
+                await self.heos.set_play_state(pid, "stop")
+            except HeosError:
+                pass
+            try:
                 await self.heos.set_volume(pid, self.store.speaker(pid, s.player.name)["volume"])
                 if s.muted:
                     await self.heos.set_mute(pid, False)
