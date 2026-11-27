@@ -1,9 +1,18 @@
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 def _f(name: str, default: float) -> float:
     return float(os.environ.get(name, default))
+
+
+def _version() -> str:
+    # baked in by the Dockerfile from a hash of the app source; "dev" outside Docker
+    try:
+        return Path("/srv/VERSION").read_text().strip()
+    except OSError:
+        return "dev"
 
 
 @dataclass
@@ -23,6 +32,7 @@ class Config:
     resume_attempts: int = 8
     resume_delay: float = 1.5
     default_volume: int = 35
+    version: str = "dev"
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -36,5 +46,6 @@ class Config:
             cooldown=_f("COOLDOWN_SECONDS", 10),
             spotify_client_id=e.get("SPOTIFY_CLIENT_ID", ""),
             spotify_redirect_uri=e.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8099/callback"),
+            version=_version(),
         )
         return c

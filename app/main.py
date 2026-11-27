@@ -98,7 +98,7 @@ def create_app(cfg: Config) -> web.Application:
         return web.json_response({
             **status_cache["data"], "sounds": store.list_sounds(), "busy": chimer.busy, "log": list(log.items),
             "config": {"public_base_url": cfg.public_base_url, "cooldown": cfg.cooldown,
-                       "webhook_token_set": bool(cfg.webhook_token)}})
+                       "webhook_token_set": bool(cfg.webhook_token), "version": cfg.version}})
 
     # ---- sounds -----------------------------------------------------
     async def upload(request):

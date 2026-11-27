@@ -34,7 +34,7 @@
 <body>
 <main>
   <header>
-    <h1>🔔 Doorbell</h1>
+    <h1>🔔 Doorbell <span class="mute" id="ver" style="font-size:12px;font-weight:normal"></span></h1>
     <button class="primary" id="ring">Ring now</button>
   </header>
 
@@ -80,6 +80,7 @@ async function api(method, url, body) {
 function render(s) {
   last = s;
   $('ring').disabled = s.busy; $('ring').textContent = s.busy ? 'Ringing…' : 'Ring now';
+  $('ver').textContent = s.config.version ? `build ${s.config.version}` : '';
 
   // speakers
   const h = s.heos;
