@@ -101,6 +101,20 @@ class Chimer:
         res = await asyncio.gather(*(one(label) for label in self.spotify.accounts))
         return [r for r in res if r]
 
+    async def _await_stopped(self, pid: int, timeout: float = 0.5, poll: float = 0.1) -> bool:
+        """Poll get_play_state until it's no longer "play", so we don't raise the volume
+        while the old source is still audibly draining. Gives up (but still having waited
+        up to `timeout`) if it never confirms."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                if await self.heos.play_state(pid) != "play":
+                    return True
+            except HeosError:
+                break
+            await asyncio.sleep(poll)
+        return False
+
     # ---- the routine ------------------------------------------------
     async def _ring(self, source: str) -> None:
         picked = self.store.pick_sound()
@@ -149,6 +163,10 @@ class Chimer:
                 self.log("debug", f"{s.player.name}: sent stop (+{since()}ms)")
             except HeosError as e:
                 self.log("debug", f"{s.player.name}: stop failed, ignoring ({e}) (+{since()}ms)")
+            if await self._await_stopped(pid):
+                self.log("debug", f"{s.player.name}: confirmed stopped (+{since()}ms)")
+            else:
+                self.log("debug", f"{s.player.name}: stop not confirmed, proceeding anyway (+{since()}ms)")
             try:
                 await self.heos.set_volume(pid, self.store.speaker(pid, s.player.name)["volume"])
                 self.log("debug", f"{s.player.name}: set chime volume (+{since()}ms)")

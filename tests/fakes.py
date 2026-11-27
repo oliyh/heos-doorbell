@@ -75,8 +75,10 @@ class FakeHeos:
                                               "message": "command under process"}}) + "\r\n").encode())
                 pl["state"] = "play"
                 send(path, f"pid={pid}")
+            elif path == "player/set_play_state":
+                pl["state"] = p["state"]; send(path, "ok")
             elif path in ("system/register_for_change_events", "browse/play_input", "player/play_queue",
-                          "group/set_group", "player/set_play_state"):
+                          "group/set_group"):
                 send(path, "ok")
             else:
                 send(path, "eid=1&text=Unrecognized Command", result="fail")
