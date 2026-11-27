@@ -46,6 +46,14 @@ def _norm(s: str) -> str:
     return (s or "").casefold().strip()
 
 
+def _dev_match(a: str, b: str) -> bool:
+    """Spotify Connect can report a stereo-paired HEOS player's name pluralized
+    (e.g. HEOS "Kitchen speaker" shows up as Spotify device "Kitchen speakers") -
+    treat those as the same device."""
+    a, b = _norm(a), _norm(b)
+    return bool(a) and bool(b) and (a == b or a.rstrip("s") == b.rstrip("s"))
+
+
 class Chimer:
     def __init__(self, cfg: Config, heos: HeosClient, spotify: Spotify, store: Store, log: EventLog):
         self.cfg, self.heos, self.spotify, self.store, self.log = cfg, heos, spotify, store, log
@@ -149,9 +157,14 @@ class Chimer:
         snaps = list(snaps)
 
         # which Spotify sessions are on speakers we're about to interrupt?
-        names = {_norm(s.player.name) for s in snaps} | {_norm(s.leader_name) for s in snaps if s.leader_name}
-        to_resume = [x for x in spot if _norm(x.device_name) in names]
-        spotify_names = {_norm(x.device_name) for x in to_resume}
+        def targets_spotify(x: SpotifySnap) -> bool:
+            return any(_dev_match(x.device_name, s.player.name) or _dev_match(x.device_name, s.leader_name)
+                      for s in snaps)
+        to_resume = [x for x in spot if targets_spotify(x)]
+
+        def is_spotify_speaker(s: SpeakerSnap) -> bool:
+            return any(_dev_match(x.device_name, s.player.name) or _dev_match(x.device_name, s.leader_name)
+                      for x in to_resume)
 
         async def chime(s: SpeakerSnap):
             pid = s.player.pid
@@ -175,8 +188,7 @@ class Chimer:
                 self.log("debug", f"{s.player.name}: confirmed stopped (+{since()}ms)")
             else:
                 self.log("debug", f"{s.player.name}: stop not confirmed, proceeding anyway (+{since()}ms)")
-            is_spotify = _norm(s.player.name) in spotify_names or _norm(s.leader_name) in spotify_names
-            if is_spotify:
+            if is_spotify_speaker(s):
                 # clearing the queue can knock a Spotify Connect session off the speaker
                 # entirely, so it never reappears for the Spotify API to resume onto
                 self.log("debug", f"{s.player.name}: skipping clear queue (Spotify Connect) (+{since()}ms)")
@@ -240,12 +252,14 @@ class Chimer:
             self.log("warn", f"couldn't restore groups ({e})")
 
         # 3. resume playback: Spotify sessions via the Spotify API, everything else via HEOS
-        spotify_names = {_norm(x.device_name) for x in to_resume}
+        def is_spotify_speaker(s: SpeakerSnap) -> bool:
+            return any(_dev_match(x.device_name, s.player.name) or _dev_match(x.device_name, s.leader_name)
+                      for x in to_resume)
         jobs = [self._resume_spotify(x, started) for x in to_resume]
         for s in snaps:
             if s.state != "play":
                 continue
-            if _norm(s.player.name) in spotify_names or _norm(s.leader_name) in spotify_names:
+            if is_spotify_speaker(s):
                 continue  # handled above
             jobs.append(self._resume_heos(s))
         await asyncio.gather(*jobs)
