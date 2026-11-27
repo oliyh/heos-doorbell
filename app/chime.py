@@ -101,19 +101,26 @@ class Chimer:
         res = await asyncio.gather(*(one(label) for label in self.spotify.accounts))
         return [r for r in res if r]
 
-    async def _await_stopped(self, pid: int, timeout: float = 0.5, poll: float = 0.1) -> bool:
-        """Poll get_play_state until it's no longer "play", so we don't raise the volume
-        while the old source is still audibly draining. Gives up (but still having waited
-        up to `timeout`) if it never confirms."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    async def _await_stopped(self, pid: int, min_wait: float = 0.5, timeout: float = 1.0,
+                             poll: float = 0.1) -> bool:
+        """Wait for the old source to actually stop before we raise the volume. get_play_state
+        reports "stopped" well before the player's audio buffer has actually drained, so always
+        wait at least `min_wait` regardless of what it says; poll a bit longer only if it still
+        hasn't confirmed by then."""
+        start = time.monotonic()
+        confirmed = False
+        while time.monotonic() - start < timeout:
             try:
                 if await self.heos.play_state(pid) != "play":
-                    return True
+                    confirmed = True
+                    break
             except HeosError:
                 break
             await asyncio.sleep(poll)
-        return False
+        remaining = min_wait - (time.monotonic() - start)
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        return confirmed
 
     # ---- the routine ------------------------------------------------
     async def _ring(self, source: str) -> None:
