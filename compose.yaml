@@ -8,14 +8,11 @@ services:
     volumes:
       - ./data:/data
     environment:
-      # IP of any one HEOS speaker (it will find the others and fall back to them)
-      HEOS_HOST: "192.168.1.50"
-      # How the speakers reach THIS app: the NAS's LAN IP and the published port
-      PUBLIC_BASE_URL: "http://192.168.1.10:8099"
-      # Optional: shared secret appended to the webhook URL as ?token=
-      WEBHOOK_TOKEN: ""
-      # Optional: needed for resuming Spotify afterwards (see README)
-      SPOTIFY_CLIENT_ID: ""
-      SPOTIFY_REDIRECT_URI: "http://127.0.0.1:8099/callback"
-      COOLDOWN_SECONDS: "10"
-      TZ: "Europe/London"
+      # Values come from your shell or a local .env file (see .env.example)
+      HEOS_HOST: ${HEOS_HOST:?set HEOS_HOST (any speaker's IP) in .env}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (NAS IP + port) in .env}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-http://127.0.0.1:8099/callback}
+      COOLDOWN_SECONDS: ${COOLDOWN_SECONDS:-10}
+      TZ: ${TZ:-UTC}

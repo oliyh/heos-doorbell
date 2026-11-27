@@ -18,7 +18,7 @@ the music back how it was (Spotify included).
 
 ## Deploy (Synology Container Manager)
 1. Copy this folder to the NAS (e.g. `/volume1/docker/heos-doorbell`).
-2. Edit `compose.yaml`: `HEOS_HOST` (any speaker's IP) and `PUBLIC_BASE_URL` (the NAS's LAN IP + port).
+2. `cp .env.example .env` and set `HEOS_HOST` (any speaker's IP) and `PUBLIC_BASE_URL` (the NAS's LAN IP + port). Or set them as environment variables instead.
    Give the NAS and speakers fixed IPs / DHCP reservations.
 3. Container Manager -> Project -> Create, point at the folder, build and start.
 4. Open `http://<nas-ip>:8099`: upload a sound, tick it, press **Ring now**.
