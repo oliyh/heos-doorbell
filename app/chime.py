@@ -186,6 +186,16 @@ class Chimer:
 
     async def _restore(self, snaps: list[SpeakerSnap], groups: list[dict], to_resume: list[SpotifySnap],
                        started: float) -> None:
+        # 0. explicitly stop the chime stream first: play_stream behaves like an internet
+        # radio source, so when our one-shot file's connection closes the player can try
+        # to reconnect and replay it in the background unless we tell it to stop
+        async def stop_chime(s: SpeakerSnap):
+            try:
+                await self.heos.set_play_state(s.player.pid, "stop")
+            except HeosError as e:
+                self.log("warn", f"{s.player.name}: couldn't stop chime stream ({e})")
+        await asyncio.gather(*(stop_chime(s) for s in snaps))
+
         # 1. volumes/mute first so resumed audio isn't blasted at chime volume
         async def vol(s: SpeakerSnap):
             try:
